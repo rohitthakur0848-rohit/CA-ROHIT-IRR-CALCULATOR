@@ -1,0 +1,262 @@
+<!DOCTYPE html>  <html lang="en">  
+<head>  
+  <meta charset="UTF-8" />  
+  <title>Loan EMI & IRR Calculator</title>  
+  <!-- jsPDF + AutoTable -->  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>  
+  <style>  
+    :root{  
+      --primary:#0ea5e9; --accent:#14b8a6; --bg:#f8fafc; --card:#ffffff; --text:#0f172a;  
+      --muted:#64748b; --ring: rgba(14,165,233,.18);  
+    }  
+    *{box-sizing:border-box}  
+    body{font-family:Inter,Segoe UI,Arial,sans-serif;background:linear-gradient(120deg,#e0f2fe,#fce7f3);  
+         margin:0;padding:24px;color:var(--text)}  
+    .wrap{max-width:1100px;margin:0 auto}  
+    .hero{background:linear-gradient(120deg,var(--primary),var(--accent)); color:#fff; border-radius:16px; padding:20px 24px; box-shadow:0 10px 30px rgba(2,132,199,.25)}  
+    h1{margin:0;font-size:22px}  
+    .note{font-size:12px;opacity:.9}  
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}  
+    .card{background:var(--card);border-radius:14px;padding:16px;box-shadow:0 6px 20px rgba(15,23,42,.08)}  
+    label{font-weight:600;font-size:12px;color:var(--muted)}  
+    input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;margin-top:6px;outline:none}  
+    input:focus{border-color:var(--primary);box-shadow:0 0 0 4px var(--ring)}  
+    .btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}  
+    button{border:0;border-radius:12px;padding:12px 16px;cursor:pointer;font-weight:700}  
+    .primary{background:var(--primary);color:#fff}  
+    .ghost{background:#fff;color:var(--primary);border:2px solid var(--primary)}  
+    .warn{background:#f59e0b;color:#fff}  
+    .muted{background:#e2e8f0;color:#0f172a}  
+    .results{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px}  
+    .kv{background:#fff;border-radius:12px;padding:14px;border:1px dashed #cbd5e1}  
+    .kv b{font-size:18px}  
+    .footer{margin-top:18px;font-size:12px;color:var(--muted)}  
+  </style>  
+</head>  
+<body>  
+<div class="wrap">  
+  <div class="hero">  
+    <h1>EMI & IRR Calculator — Flat Rate</h1>  
+    <div class="note">Processing fee & stamp charges = income, dealer payout = outflow. Professional PDF, on-screen results, CSV export.</div>  
+  </div>    <div class="grid" style="margin-top:16px">  
+    <div class="card">  
+      <label>Loan Amount (₹)</label>  
+      <input type="number" id="loanAmount" placeholder="e.g. 100000" />  
+    </div>  
+    <div class="card">  
+      <label>Flat Rate of Interest (% per annum)</label>  
+      <input type="number" step="0.01" id="flatRate" placeholder="e.g. 10" />  
+    </div>  
+    <div class="card">  
+      <label>Tenure (months)</label>  
+      <input type="number" id="tenure" placeholder="e.g. 12" />  
+    </div>  
+    <div class="card">  
+      <label>Processing Fees (Income, ₹)</label>  
+      <input type="number" id="processingFees" placeholder="e.g. 2000" />  
+    </div>  
+    <div class="card">  
+      <label>Stamp Paper Charges (Income, ₹)</label>  
+      <input type="number" id="stampCharges" placeholder="e.g. 500" />  
+    </div>  
+    <div class="card">  
+      <label>Dealer Payout (Outflow, ₹)</label>  
+      <input type="number" id="dealerPayout" placeholder="e.g. 1500" />  
+    </div>  
+  </div>    <div class="btns">  
+    <button class="primary" onclick="calculate()">Calculate</button>  
+    <button class="ghost" onclick="downloadPDF()">Download PDF</button>  
+    <button class="warn" onclick="downloadCSV()">Export CSV</button>  
+    <button class="muted" onclick="copySummary()">Copy Summary</button>  
+  </div>    <div class="results" id="results" style="display:none">  
+    <div class="kv"><div>Monthly EMI</div><b id="resEmi">—</b></div>  
+    <div class="kv"><div>Total Interest (Flat)</div><b id="resInt">—</b></div>  
+    <div class="kv"><div>Total Payable (P + I)</div><b id="resTot">—</b></div>  
+    <div class="kv"><div>IRR (Monthly)</div><b id="resIrrM">—</b></div>  
+    <div class="kv"><div>IRR (Annualized)</div><b id="resIrrA">—</b></div>  
+  </div>    <div class="footer">Note: IRR here uses equal monthly spacing (no date gaps). Annualized IRR = (1 + monthly IRR)<sup>12</sup> − 1.</div>  
+</div>  <script>  
+  const fmtINR = (n) => new Intl.NumberFormat('en-IN', { style:'currency', currency:'INR', maximumFractionDigits:2 }).format(n);  
+  const two = (n) => (isFinite(n) ? n.toFixed(2) : '—');  
+  
+  function validateInputs(v){  
+    for(const k in v){ if(v[k]===null || isNaN(v[k])) return false; }  
+    return v.loanAmount>0 && v.tenure>0 && v.flatRate>=0;  
+  }  
+  
+  function calcFlatEmi(P, flatRateAnnual, tenureMonths){  
+    const totalInterest = P * (flatRateAnnual/100) * (tenureMonths/12);  
+    const totalPayable = P + totalInterest;  
+    const emi = totalPayable / tenureMonths;  
+    return { emi, totalInterest, totalPayable };  
+  }  
+  
+  function irrMonthly(cashflows){  
+    function npv(r){  
+      let s = 0, denom = 1;  
+      for(let t=0;t<cashflows.length;t++){  
+        if(t===0) s += cashflows[t]; else { denom *= (1+r); s += cashflows[t]/denom; }  
+      }  
+      return s;  
+    }  
+    function dnpv(r){  
+      let s = 0, denom = 1;  
+      for(let t=1;t<cashflows.length;t++){  
+        denom *= (1+r);  
+        s += -t * cashflows[t] / denom / (1+r);  
+      }  
+      return s;  
+    }  
+    let r = 0.02;  
+    for(let i=0;i<30;i++){  
+      const f=npv(r), df=dnpv(r);  
+      if(Math.abs(df)<1e-14) break;  
+      const rn = r - f/df;  
+      if(!isFinite(rn)) break;  
+      if(Math.abs(rn-r)<1e-10) return r;  
+      r = Math.max(rn, -0.9999);  
+    }  
+    let lo=-0.9, hi=3.0, flo=npv(lo), fhi=npv(hi);  
+    let guard=0; while(flo*fhi>0 && guard<20){ hi*=1.5; fhi=npv(hi); guard++; }  
+    if(flo*fhi>0) return null;  
+    for(let i=0;i<200;i++){  
+      const mid=(lo+hi)/2, fmid=npv(mid);  
+      if(Math.abs(fmid)<1e-10 || Math.abs(hi-lo)<1e-12) return mid;  
+      if(flo*fmid<=0){ hi=mid; fhi=fmid; } else { lo=mid; flo=fmid; }  
+    }  
+    return (lo+hi)/2;  
+  }  
+  
+  let lastCalc = null;  
+  
+  function calculate(){  
+    const vals = {  
+      loanAmount: parseFloat(document.getElementById("loanAmount").value),  
+      flatRate: parseFloat(document.getElementById("flatRate").value),  
+      tenure: parseInt(document.getElementById("tenure").value,10),  
+      processingFees: parseFloat(document.getElementById("processingFees").value)||0,  
+      stampCharges: parseFloat(document.getElementById("stampCharges").value)||0,  
+      dealerPayout: parseFloat(document.getElementById("dealerPayout").value)||0  
+    };  
+    if(!validateInputs(vals)){ alert("Please fill valid values in all required fields."); return; }  
+  
+    const {emi,totalInterest,totalPayable} = calcFlatEmi(vals.loanAmount, vals.flatRate, vals.tenure);  
+    const netDisbursal = vals.loanAmount - vals.processingFees - vals.stampCharges + vals.dealerPayout;  
+    const cashflows = [-netDisbursal];  
+    for(let i=0;i<vals.tenure;i++) cashflows.push(emi);  
+  
+    const irrM = irrMonthly(cashflows);  
+    const irrA = irrM==null ? null : (Math.pow(1+irrM,12)-1);  
+  
+    document.getElementById("resEmi").textContent = fmtINR(emi);  
+    document.getElementById("resInt").textContent = fmtINR(totalInterest);  
+    document.getElementById("resTot").textContent = fmtINR(totalPayable);  
+    document.getElementById("resIrrM").textContent = irrM==null ? "—" : (irrM*100).toFixed(2)+"%";  
+    document.getElementById("resIrrA").textContent = irrA==null ? "—" : (irrA*100).toFixed(2)+"%";  
+    document.getElementById("results").style.display = "grid";  
+  
+    lastCalc = { ...vals, emi, totalInterest, totalPayable, irrM, irrA, netDisbursal };  
+  }  
+  
+  function downloadPDF(){  
+    if(!lastCalc){ calculate(); if(!lastCalc) return; }  
+    const { jsPDF } = window.jspdf;  
+    const doc = new jsPDF({ unit:'pt', format:'a4' });  
+    const margin = 40;  
+    const pageWidth = doc.internal.pageSize.getWidth();  
+  
+    doc.setFont('helvetica','bold');  
+    doc.setFontSize(18);  
+    doc.text("CA ROHIT THAKUR", pageWidth/2, 40, { align:'center' });  
+    doc.setDrawColor(20,170,155);  
+    doc.line(margin, 55, pageWidth-margin, 55);  
+  
+    doc.setFontSize(14);  
+    doc.setFont('helvetica','normal');  
+    doc.text("Loan EMI & IRR Report (Flat Rate)", margin, 80);  
+    doc.setFontSize(10);  
+    doc.text("Prepared on: " + new Date().toLocaleString(), margin, 98);  
+  
+    doc.setFontSize(12);  
+    doc.text("A) Inputs", margin, 120);  
+    doc.autoTable({  
+      startY: 130,  
+      styles:{ fontSize:10, cellPadding:6 },  
+      head:[["Field","Value"]],  
+      body:[  
+        ["Loan Amount", fmtINR(lastCalc.loanAmount)],  
+        ["Flat Rate (p.a.)", two(lastCalc.flatRate) + " %"],  
+        ["Tenure (months)", String(lastCalc.tenure)],  
+        ["Processing Fees (Income)", fmtINR(lastCalc.processingFees)],  
+        ["Stamp Paper Charges (Income)", fmtINR(lastCalc.stampCharges)],  
+        ["Dealer Payout (Outflow)", fmtINR(lastCalc.dealerPayout)]  
+      ],  
+      theme:'striped',  
+      headStyles:{ fillColor:[14,165,233] }  
+    });  
+  
+    doc.text("B) Key Results", margin, doc.lastAutoTable.finalY + 24);  
+    doc.autoTable({  
+      startY: doc.lastAutoTable.finalY + 34,  
+      styles:{ fontSize:10, cellPadding:6 },  
+      head:[["Metric","Value"]],  
+      body:[  
+        ["Monthly EMI", fmtINR(lastCalc.emi)],  
+        ["Total Interest (Flat)", fmtINR(lastCalc.totalInterest)],  
+        ["Total Payable (P + I)", fmtINR(lastCalc.totalPayable)],  
+        ["IRR (Monthly)", lastCalc.irrM==null?"—":(lastCalc.irrM*100).toFixed(2)+" %"],  
+        ["IRR (Annualized)","" + (lastCalc.irrA==null?"—":(lastCalc.irrA*100).toFixed(2)+" %")]  
+      ],  
+      theme:'striped',  
+      headStyles:{ fillColor:[14,165,233] }  
+    });  
+  
+    doc.save("Loan_EMI_IRR_Report.pdf");  
+  }  
+  
+  function downloadCSV(){  
+    if(!lastCalc){ calculate(); if(!lastCalc) return; }  
+    const rows = [  
+      ["Field","Value"],  
+      ["Loan Amount", lastCalc.loanAmount],  
+      ["Flat Rate (p.a. %)", lastCalc.flatRate],  
+      ["Tenure (months)", lastCalc.tenure],  
+      ["Processing Fees (Income)", lastCalc.processingFees],  
+      ["Stamp Paper Charges (Income)", lastCalc.stampCharges],  
+      ["Dealer Payout (Outflow)", lastCalc.dealerPayout],  
+      ["Monthly EMI", lastCalc.emi],  
+      ["Total Interest (Flat)", lastCalc.totalInterest],  
+      ["Total Payable (P+I)", lastCalc.totalPayable],  
+      ["IRR Monthly (%)", lastCalc.irrM==null ? "" : (lastCalc.irrM*100).toFixed(4)],  
+      ["IRR Annualized (%)", lastCalc.irrA==null ? "" : (lastCalc.irrA*100).toFixed(4)]  
+    ];  
+    const csv = rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\n");  
+    const blob = new Blob([csv], {type:"text/csv;charset=utf-8;"});  
+    const url = URL.createObjectURL(blob);  
+    const a = document.createElement("a");  
+    a.href = url; a.download = "Loan_EMI_IRR.csv";  
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);  
+  }  
+  
+  function copySummary(){  
+    if(!lastCalc){ calculate(); if(!lastCalc) return; }  
+    const text =  
+`Loan EMI & IRR Summary — CA ROHIT THAKUR  
+Loan Amount: ${fmtINR(lastCalc.loanAmount)}  
+Flat Rate (p.a.): ${two(lastCalc.flatRate)}%  
+Tenure: ${lastCalc.tenure} months  
+Processing Fees (Income): ${fmtINR(lastCalc.processingFees)}  
+Stamp Paper (Income): ${fmtINR(lastCalc.stampCharges)}  
+Dealer Payout (Outflow): ${fmtINR(lastCalc.dealerPayout)}  
+  
+Monthly EMI: ${fmtINR(lastCalc.emi)}  
+Total Interest (Flat): ${fmtINR(lastCalc.totalInterest)}  
+Total Payable (P + I): ${fmtINR(lastCalc.totalPayable)}  
+IRR (Monthly): ${lastCalc.irrM==null?"—":(lastCalc.irrM*100).toFixed(2)+"%"}  
+IRR (Annualized): ${lastCalc.irrA==null?"—":(lastCalc.irrA*100).toFixed(2)+"%"}  
+`;  
+    navigator.clipboard.writeText(text).then(()=>alert("Summary copied to clipboard!"));  
+  }  
+</script>  </body>  
+</html>
